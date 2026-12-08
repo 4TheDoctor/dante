@@ -1102,10 +1102,13 @@ describe('the remote control (what the TV plays, and its buttons)', () => {
     currentsubtitle: { index: 0, name: 'Castellano', language: 'spa' },
     subtitleenabled: false,
   }
-  /** A Kodi playing `item` (nothing when undefined) with PLAYING's state, at volume 80, showing Dante's skip button `offer`. */
-  const kodi = (item?: Record<string, unknown>, props: Record<string, unknown> = PLAYING, offer = '') =>
+  /**
+   * A Kodi playing `item` (nothing when undefined) with PLAYING's state, at volume 80, showing Dante's skip button
+   * `offer`, with `queue` as the files of its video playlist.
+   */
+  const kodi = (item?: Record<string, unknown>, props: Record<string, unknown> = PLAYING, offer = '', queue: string[] = []) =>
     ['POST', /\/\/haier\.test:8080\/jsonrpc$/, (call: { body: string }) => {
-      const req = JSON.parse(call.body) as { id: number; method: string }
+      const req = JSON.parse(call.body) as { id: number; method: string; params?: { limits?: { start: number; end: number } } }
       const result: unknown =
         req.method === 'Player.GetActivePlayers'
           ? item ? [{ playerid: 1, playertype: 'internal', type: 'video' }] : []
@@ -1119,13 +1122,15 @@ describe('the remote control (what the TV plays, and its buttons)', () => {
                   ? { size: 50 }
                   : req.method === 'XBMC.GetInfoLabels'
                     ? { 'Window(Home).Property(dante.skip.offer)': offer }
-                    : 'OK'
+                    : req.method === 'Playlist.GetItems'
+                      ? { items: queue.slice(req.params?.limits?.start ?? 0, req.params?.limits?.end).map(file => ({ file })) }
+                      : 'OK'
       return { json: { jsonrpc: '2.0', id: req.id, result } }
     }] as const
   const sent = (calls: Array<{ url: string; body: string }>) =>
     calls
       .map(c => JSON.parse(c.body) as { method: string; params?: unknown })
-      .filter(c => !/^(Player\.GetActivePlayers|Player\.GetProperties|Player\.GetItem|Application\.GetProperties|Playlist\.GetProperties|XBMC\.GetInfoLabels)$/.test(c.method))
+      .filter(c => !/^(Player\.GetActivePlayers|Player\.GetProperties|Player\.GetItem|Application\.GetProperties|Playlist\.GetProperties|Playlist\.GetItems|XBMC\.GetInfoLabels)$/.test(c.method))
       .map(({ method, params }) => ({ method, params }))
 
   it('tells the phone what the TV plays: the episode of a list by its name, how far it is, its tracks and the volume', async () => {
@@ -1158,6 +1163,18 @@ describe('the remote control (what the TV plays, and its buttons)', () => {
       volume: 80,
       muted: false,
     })
+  })
+
+  it('knows the list episode Kodi went on to by itself, though Kodi names it by the debrid address it plays', async () => {
+    // Once Kodi moves down the queue alone, it gives the address the add-on resolved to, not the queued one: on the TV
+    // on 8 December 2026, episode 20 of Dragon Ball Z lost its list that way after 19 ended.
+    const resolved = { file: 'https://c1.debrid.test/dl?file=5h4r', label: '', title: '' }
+    const { fetch } = mockFetch([kodi(resolved, PLAYING, '', ['plugin://plugin.video.dante/?play=dbz&n=11', 'plugin://plugin.video.dante/?play=dbz&n=12'])])
+    const base = await serve(fetch, { config: setup() })
+
+    const body = (await (await globalThis.fetch(`${base}/kodi/now?target=haier`, { headers: AUTH })).json()) as Record<string, unknown>
+
+    expect(body).toMatchObject({ list: { id: 'dbz', n: 11 }, title: 'El camino de la serpiente', season: 1, episode: 11 })
   })
 
   it('shows the phone the skip button the TV shows (intro, recap, next episode), and nothing when there is none', async () => {

@@ -114,13 +114,25 @@ export async function nowPlaying(target: KodiTarget, lists: DanteList[], fetchIm
   const size = queued ? (await call<{ size?: number }>('Playlist.GetProperties', { playlistid: props.playlistid, properties: ['size'] })).size ?? 0 : 0
 
   // A list episode Kodi did not name (queued by its bare address): its name comes from the list.
-  const params = (() => {
+  const paramsOf = (file?: string) => {
     try {
-      return new URL(item.file ?? '').searchParams
+      return new URL(file ?? '').searchParams
     } catch {
       return new URLSearchParams()
     }
-  })()
+  }
+  let params = paramsOf(item.file)
+  if (!params.has('play') && queued) {
+    // Once Kodi moves down the queue by itself, it names the episode by the debrid address the add-on resolved it to;
+    // the queued item still has the add-on's address, which says the list and the episode.
+    const { items } = await call<{ items?: Array<{ file?: string }> }>('Playlist.GetItems', {
+      playlistid: props.playlistid,
+      properties: ['file'],
+      limits: { start: props.position, end: (props.position ?? 0) + 1 },
+    }).catch(() => ({ items: undefined }))
+    const queuedParams = paramsOf(items?.[0]?.file)
+    if (queuedParams.has('play')) params = queuedParams
+  }
   const list = lists.find(l => l.id === params.get('play'))
   const listed = list?.episodes.find(e => e.n === Number(params.get('n')))
   const known = (n?: number) => (n !== undefined && n > 0 ? n : undefined)
