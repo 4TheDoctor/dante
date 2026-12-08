@@ -134,7 +134,7 @@ struct Bar: View {
 
 struct Buttons: View {
     let paused: Bool
-    /// The episode should be over by now: ↻ fills in, to look at the TV again.
+    /// The episode should be over by now: "Saltar" gives way to ↻, filled in, to look at the TV again.
     var stale = false
 
     var body: some View {
@@ -142,7 +142,23 @@ struct Buttons: View {
             press(JumpIntent(seconds: -10), "gobackward.10", "Atrás 10 segundos")
             press(PlayPauseIntent(), paused ? "play.fill" : "pause.fill", paused ? "Seguir" : "Pausa", big: true)
             press(JumpIntent(seconds: 30), "goforward.30", "Adelante 30 segundos")
-            press(LookAgainIntent(), "arrow.clockwise", stale ? "Puede haber cambiado: mirar otra vez" : "Mirar otra vez", fill: stale ? Ink.parchment : nil)
+            if stale {
+                press(LookAgainIntent(), "arrow.clockwise", "Puede haber cambiado: mirar otra vez", fill: Ink.parchment)
+            } else {
+                // The card cannot see when the TV shows its skip button, so this one is always here: it presses the
+                // one on screen (intro, recap, credits), and does nothing when there is none. Either way the card
+                // looks at the TV again.
+                Button(intent: SkipIntent()) {
+                    Text("Saltar")
+                        .font(.subheadline.weight(.bold))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(Ink.parchment)
+                        .background(Ink.coal, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Saltar intro, resumen o créditos en la tele")
+            }
         }
     }
 

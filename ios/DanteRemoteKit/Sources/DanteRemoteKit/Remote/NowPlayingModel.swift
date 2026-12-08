@@ -58,6 +58,8 @@ public final class NowPlayingModel {
             case .mute: self.now = now.with(muted: !now.muted)
             case .audio(let index): self.now = now.with(audioIndex: .some(index))
             case .subtitle(let index): self.now = now.with(subtitleIndex: .some(index))
+            // The TV's button goes away once pressed.
+            case .skip: self.now = now.with(skip: .some(nil))
             default: break
             }
             heardAt = clock()

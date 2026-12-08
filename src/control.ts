@@ -37,6 +37,8 @@ export type NowPlaying =
       subtitleIndex: number | null
       /** Its place in Kodi's queue, from 1, and how long the queue is; null when it plays alone. */
       queue: { position: number; count: number } | null
+      /** The skip button on the TV ("Saltar intro", "Saltar resumen", "Siguiente episodio"), while it shows. */
+      skip?: string
       volume: number
       muted: boolean
     }
@@ -75,6 +77,9 @@ const PLAYER_PROPERTIES = ['time', 'totaltime', 'speed', 'position', 'playlistid
 /** How long the TV gets to answer: the phone asks every second while the remote is open. */
 const ASK_MS = 4000
 
+/** Where the Dante add-on's service writes the label of its skip button while it shows (plugin.video.dante/service.py). */
+const SKIP_OFFER = 'Window(Home).Property(dante.skip.offer)'
+
 export async function nowPlaying(target: KodiTarget, lists: DanteList[], fetchImpl?: Fetch): Promise<NowPlaying> {
   const call = <T>(method: string, params?: unknown) => kodiCall(target, method, params, { timeoutMs: ASK_MS, fetchImpl }) as Promise<T>
   const [players, app] = await Promise.all([
@@ -83,7 +88,7 @@ export async function nowPlaying(target: KodiTarget, lists: DanteList[], fetchIm
   ])
   const player = players.find(p => p.type === 'video') ?? players[0]
   if (!player) return { playing: false, volume: app.volume, muted: app.muted }
-  const [props, { item }] = await Promise.all([
+  const [props, { item }, labels] = await Promise.all([
     call<{
       time?: KodiTime
       totaltime?: KodiTime
@@ -100,7 +105,11 @@ export async function nowPlaying(target: KodiTarget, lists: DanteList[], fetchIm
       'Player.GetItem',
       { playerid: player.playerid, properties: ['title', 'showtitle', 'season', 'episode', 'art', 'file'] },
     ),
+    // A TV without the add-on's service, or that cannot say, simply shows no skip button.
+    call<unknown>('XBMC.GetInfoLabels', { labels: [SKIP_OFFER] }).catch(() => undefined),
   ])
+  const offer = labels && typeof labels === 'object' ? (labels as Record<string, unknown>)[SKIP_OFFER] : undefined
+  const skip = typeof offer === 'string' && offer.trim() ? offer.trim() : undefined
   const queued = (props.playlistid ?? -1) >= 0 && (props.position ?? -1) >= 0
   const size = queued ? (await call<{ size?: number }>('Playlist.GetProperties', { playlistid: props.playlistid, properties: ['size'] })).size ?? 0 : 0
 
@@ -133,6 +142,7 @@ export async function nowPlaying(target: KodiTarget, lists: DanteList[], fetchIm
     subtitles: (props.subtitles ?? []).map(track),
     subtitleIndex: props.subtitleenabled ? (props.currentsubtitle?.index ?? null) : null,
     queue: queued ? { position: (props.position ?? 0) + 1, count: size } : null,
+    ...(skip ? { skip } : {}),
     volume: app.volume,
     muted: app.muted,
   }
@@ -151,7 +161,7 @@ const KEYS: Record<string, string> = {
   osd: 'Input.ShowOSD',
 }
 
-export const COMMANDS = ['playpause', 'stop', 'seek', 'jump', 'next', 'previous', 'audio', 'subtitle', 'volume', 'mute', 'key'] as const
+export const COMMANDS = ['playpause', 'stop', 'seek', 'jump', 'next', 'previous', 'audio', 'subtitle', 'volume', 'mute', 'key', 'skip'] as const
 
 /** What a press does: the JSON-RPC call, and whether it needs something playing. */
 type Press = { method: string; params?: Record<string, unknown>; player: boolean }
@@ -193,6 +203,9 @@ export function pressOf(query: URLSearchParams): Press | { error: string } {
     }
     case 'mute':
       return { method: 'Application.SetMute', params: { mute: 'toggle' }, player: false }
+    case 'skip':
+      // The Dante add-on's service hears it and presses its skip button, if one shows; nothing happens otherwise.
+      return { method: 'JSONRPC.NotifyAll', params: { sender: 'dante', message: 'skip' }, player: false }
     case 'key': {
       const method = KEYS[query.get('name') ?? '']
       return method ? { method, player: false } : { error: `name must be one of: ${Object.keys(KEYS).join(', ')}` }

@@ -43,6 +43,9 @@ struct RemoteScreen: View {
                 }
             }
             .sensoryFeedback(.impact(weight: .light), trigger: presses)
+            .onChange(of: player.now?.skip) { _, skip in
+                if let skip { AccessibilityNotification.Announcement("En la tele: \(skip)").post() }
+            }
             .task(id: remote.selected?.id) {
                 guard let target = remote.selected else { return }
                 await player.watch(target, every: .seconds(1))
@@ -68,6 +71,15 @@ struct RemoteScreen: View {
                         Badge(text: "EN PAUSA").padding(Space.s)
                     }
                 }
+                // The TV's skip button, in the corner where the TV shows it, while it shows there.
+                .overlay(alignment: .bottomTrailing) {
+                    if let skip = now.skip {
+                        TVSkipButton(label: skip) { press(.skip) }
+                            .padding(Space.s)
+                            .transition(.opacity)
+                    }
+                }
+                .animation(.smooth, value: now.skip)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(now.title.isEmpty ? "Sin título" : now.title)
                     .font(.title2.weight(.bold))
@@ -348,53 +360,88 @@ struct NowPlayingBar: View {
 
     var body: some View {
         if let now = player.now, now.playing, let target = remote.selected {
-            HStack(spacing: Space.s) {
-                RemoteImage(url: now.thumb ?? now.fanart)
-                    .frame(width: 64, height: 36)
-                    .clipShape(RoundedRectangle(cornerRadius: Radius.badge))
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(now.title.isEmpty ? "En \(target.name)" : now.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.parchment)
-                        .lineLimit(1)
-                    Text([Copy.nowSubtitle(now), "en \(target.name)"].filter { !$0.isEmpty }.joined(separator: " · "))
-                        .font(.caption)
-                        .foregroundStyle(Theme.ash)
-                        .lineLimit(1)
+            VStack(alignment: .trailing, spacing: Space.xs) {
+                if let skip = now.skip {
+                    TVSkipButton(label: skip) { Task { await player.press(.skip, on: target) } }
+                        .padding(.horizontal, Space.s)
+                        .transition(.opacity)
                 }
-                Spacer(minLength: Space.xxs)
-                Button {
-                    Task { await player.press(.playPause, on: target) }
-                } label: {
-                    RoundIcon(now.paused ? "play.fill" : "pause.fill", weight: .bold)
-                        .foregroundStyle(Theme.parchment)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(now.paused ? "Seguir" : "Pausa")
-                .accessibilityShowsLargeContentViewer()
+                bar(now, target)
             }
-            .padding(.leading, Space.s)
-            .padding(.vertical, Space.xxs)
-            .overlay(alignment: .bottom) {
-                // What plays now: the one bar in flame.
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    GeometryReader { box in
-                        Capsule().fill(Theme.flame)
-                            .frame(width: box.size.width * Double(player.position(at: context.date)) / Double(max(now.total, 1)), height: 3)
-                    }
-                    .frame(height: 3)
-                }
-                .padding(.horizontal, Space.m)
-            }
-            .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: Radius.panel))
-            .contentShape(Rectangle())
-            .onTapGesture(perform: open)
-            .accessibilityElement(children: .contain)
-            .accessibilityHint("Abre el mando")
-            .chromeTextLimit()
-            .padding(.horizontal, Space.s)
-            .padding(.bottom, Space.xxs)
+            .animation(.smooth, value: now.skip)
         }
+    }
+
+    private func bar(_ now: NowPlaying, _ target: Target) -> some View {
+        HStack(spacing: Space.s) {
+            RemoteImage(url: now.thumb ?? now.fanart)
+                .frame(width: 64, height: 36)
+                .clipShape(RoundedRectangle(cornerRadius: Radius.badge))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(now.title.isEmpty ? "En \(target.name)" : now.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.parchment)
+                    .lineLimit(1)
+                Text([Copy.nowSubtitle(now), "en \(target.name)"].filter { !$0.isEmpty }.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(Theme.ash)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: Space.xxs)
+            Button {
+                Task { await player.press(.playPause, on: target) }
+            } label: {
+                RoundIcon(now.paused ? "play.fill" : "pause.fill", weight: .bold)
+                    .foregroundStyle(Theme.parchment)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(now.paused ? "Seguir" : "Pausa")
+            .accessibilityShowsLargeContentViewer()
+        }
+        .padding(.leading, Space.s)
+        .padding(.vertical, Space.xxs)
+        .overlay(alignment: .bottom) {
+            // What plays now: the one bar in flame.
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                GeometryReader { box in
+                    Capsule().fill(Theme.flame)
+                        .frame(width: box.size.width * Double(player.position(at: context.date)) / Double(max(now.total, 1)), height: 3)
+                }
+                .frame(height: 3)
+            }
+            .padding(.horizontal, Space.m)
+        }
+        .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: Radius.panel))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .accessibilityElement(children: .contain)
+        .accessibilityHint("Abre el mando")
+        .chromeTextLimit()
+        .padding(.horizontal, Space.s)
+        .padding(.bottom, Space.xxs)
+    }
+}
+
+/// The skip button the TV shows right now ("Saltar intro", "Saltar resumen", "Siguiente episodio"), pressed from the
+/// phone. It reads as the TV's own, word for word.
+struct TVSkipButton: View {
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(label, systemImage: "forward.fill")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Theme.parchment)
+                .lineLimit(1)
+                .padding(.horizontal, Space.m)
+                .frame(minHeight: 44)
+                .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Lo pulsa en la tele")
+        .accessibilityShowsLargeContentViewer()
+        .chromeTextLimit()
     }
 }
 

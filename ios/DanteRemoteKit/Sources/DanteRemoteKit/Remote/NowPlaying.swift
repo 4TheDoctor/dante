@@ -21,6 +21,8 @@ public struct NowPlaying: Codable, Hashable, Sendable {
     /// The subtitle on screen; nil when they are off.
     public let subtitleIndex: Int?
     public let queue: Queue?
+    /// The skip button on the TV ("Saltar intro", "Saltar resumen", "Siguiente episodio"), while it shows.
+    public let skip: String?
     public let volume: Int
     public let muted: Bool
 
@@ -51,7 +53,8 @@ public struct NowPlaying: Codable, Hashable, Sendable {
     }
 
     public init(playing: Bool, paused: Bool, time: Int, total: Int, title: String, show: String?, season: Int?, episode: Int?, list: ListRef?,
-                thumb: URL?, fanart: URL?, audio: [Track], audioIndex: Int?, subtitles: [Track], subtitleIndex: Int?, queue: Queue?, volume: Int, muted: Bool) {
+                thumb: URL?, fanart: URL?, audio: [Track], audioIndex: Int?, subtitles: [Track], subtitleIndex: Int?, queue: Queue?, skip: String? = nil,
+                volume: Int, muted: Bool) {
         self.playing = playing
         self.paused = paused
         self.time = time
@@ -68,12 +71,13 @@ public struct NowPlaying: Codable, Hashable, Sendable {
         self.subtitles = subtitles
         self.subtitleIndex = subtitleIndex
         self.queue = queue
+        self.skip = skip
         self.volume = volume
         self.muted = muted
     }
 
     enum CodingKeys: String, CodingKey {
-        case playing, paused, time, total, title, show, season, episode, list, thumb, fanart, audio, audioIndex, subtitles, subtitleIndex, queue, volume, muted
+        case playing, paused, time, total, title, show, season, episode, list, thumb, fanart, audio, audioIndex, subtitles, subtitleIndex, queue, skip, volume, muted
     }
 
     /// Nothing playing comes with the volume only.
@@ -95,14 +99,17 @@ public struct NowPlaying: Codable, Hashable, Sendable {
         subtitles = try c.decodeIfPresent([Track].self, forKey: .subtitles) ?? []
         subtitleIndex = try c.decodeIfPresent(Int.self, forKey: .subtitleIndex)
         queue = try c.decodeIfPresent(Queue.self, forKey: .queue)
+        skip = try c.decodeIfPresent(String.self, forKey: .skip)
         volume = try c.decode(Int.self, forKey: .volume)
         muted = try c.decode(Bool.self, forKey: .muted)
     }
 
-    func with(paused: Bool? = nil, time: Int? = nil, volume: Int? = nil, muted: Bool? = nil, audioIndex: Int?? = nil, subtitleIndex: Int?? = nil) -> NowPlaying {
+    func with(paused: Bool? = nil, time: Int? = nil, volume: Int? = nil, muted: Bool? = nil, audioIndex: Int?? = nil, subtitleIndex: Int?? = nil,
+              skip: String?? = nil) -> NowPlaying {
         NowPlaying(playing: playing, paused: paused ?? self.paused, time: time ?? self.time, total: total, title: title, show: show, season: season,
                    episode: episode, list: list, thumb: thumb, fanart: fanart, audio: audio, audioIndex: audioIndex ?? self.audioIndex,
-                   subtitles: subtitles, subtitleIndex: subtitleIndex ?? self.subtitleIndex, queue: queue, volume: volume ?? self.volume, muted: muted ?? self.muted)
+                   subtitles: subtitles, subtitleIndex: subtitleIndex ?? self.subtitleIndex, queue: queue, skip: skip ?? self.skip,
+                   volume: volume ?? self.volume, muted: muted ?? self.muted)
     }
 }
 
@@ -114,6 +121,8 @@ public enum RemoteKey: String, Sendable, Hashable, CaseIterable {
 /// One press of the remote.
 public enum RemoteButton: Sendable, Hashable {
     case playPause, stop, next, previous, mute
+    /// The skip button the TV shows, pressed from the phone; nothing happens when none shows.
+    case skip
     case seek(to: Int)
     /// Seconds, negative to go back.
     case jump(by: Int)
@@ -130,6 +139,7 @@ public enum RemoteButton: Sendable, Hashable {
         case .next: "next"
         case .previous: "previous"
         case .mute: "mute"
+        case .skip: "skip"
         case .seek: "seek"
         case .jump: "jump"
         case .audio: "audio"
@@ -147,6 +157,7 @@ public enum RemoteButton: Sendable, Hashable {
         case .next: return [item("do", "next")]
         case .previous: return [item("do", "previous")]
         case .mute: return [item("do", "mute")]
+        case .skip: return [item("do", "skip")]
         case .seek(let to): return [item("do", "seek"), item("to", String(max(0, to)))]
         case .jump(let by): return [item("do", "jump"), item("by", String(by))]
         case .audio(let index): return [item("do", "audio"), item("index", String(index))]

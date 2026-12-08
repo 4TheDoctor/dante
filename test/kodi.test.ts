@@ -1102,8 +1102,8 @@ describe('the remote control (what the TV plays, and its buttons)', () => {
     currentsubtitle: { index: 0, name: 'Castellano', language: 'spa' },
     subtitleenabled: false,
   }
-  /** A Kodi playing `item` (nothing when undefined) with PLAYING's state, at volume 80. */
-  const kodi = (item?: Record<string, unknown>, props: Record<string, unknown> = PLAYING) =>
+  /** A Kodi playing `item` (nothing when undefined) with PLAYING's state, at volume 80, showing Dante's skip button `offer`. */
+  const kodi = (item?: Record<string, unknown>, props: Record<string, unknown> = PLAYING, offer = '') =>
     ['POST', /\/\/haier\.test:8080\/jsonrpc$/, (call: { body: string }) => {
       const req = JSON.parse(call.body) as { id: number; method: string }
       const result: unknown =
@@ -1117,13 +1117,15 @@ describe('the remote control (what the TV plays, and its buttons)', () => {
                 ? { volume: 80, muted: false }
                 : req.method === 'Playlist.GetProperties'
                   ? { size: 50 }
-                  : 'OK'
+                  : req.method === 'XBMC.GetInfoLabels'
+                    ? { 'Window(Home).Property(dante.skip.offer)': offer }
+                    : 'OK'
       return { json: { jsonrpc: '2.0', id: req.id, result } }
     }] as const
   const sent = (calls: Array<{ url: string; body: string }>) =>
     calls
       .map(c => JSON.parse(c.body) as { method: string; params?: unknown })
-      .filter(c => !/^(Player\.GetActivePlayers|Player\.GetProperties|Player\.GetItem|Application\.GetProperties|Playlist\.GetProperties)$/.test(c.method))
+      .filter(c => !/^(Player\.GetActivePlayers|Player\.GetProperties|Player\.GetItem|Application\.GetProperties|Playlist\.GetProperties|XBMC\.GetInfoLabels)$/.test(c.method))
       .map(({ method, params }) => ({ method, params }))
 
   it('tells the phone what the TV plays: the episode of a list by its name, how far it is, its tracks and the volume', async () => {
@@ -1156,6 +1158,19 @@ describe('the remote control (what the TV plays, and its buttons)', () => {
       volume: 80,
       muted: false,
     })
+  })
+
+  it('shows the phone the skip button the TV shows (intro, recap, next episode), and nothing when there is none', async () => {
+    const episode = { file: 'plugin://plugin.video.dante/?play=dbz&n=11', title: '' }
+    const offering = mockFetch([kodi(episode, PLAYING, 'Saltar intro')])
+    const plain = mockFetch([kodi(episode)])
+
+    const shown = (await (await globalThis.fetch(`${await serve(offering.fetch, { config: setup() })}/kodi/now?target=haier`, { headers: AUTH })).json()) as Record<string, unknown>
+    const none = (await (await globalThis.fetch(`${await serve(plain.fetch, { config: setup() })}/kodi/now?target=haier`, { headers: AUTH })).json()) as Record<string, unknown>
+
+    expect(shown.skip).toBe('Saltar intro')
+    expect(none.skip).toBeUndefined()
+    expect('skip' in none).toBe(false)
   })
 
   it('names a film the way Kodi has it, and says when nothing plays', async () => {
@@ -1201,7 +1216,7 @@ describe('the remote control (what the TV plays, and its buttons)', () => {
     const press = (q: string) => globalThis.fetch(`${base}/kodi/control?target=haier&${q}`, { method: 'POST', headers: AUTH })
 
     const statuses = []
-    for (const q of ['do=playpause', 'do=seek&to=600', 'do=jump&by=-10', 'do=next', 'do=audio&index=1', 'do=subtitle&index=0', 'do=subtitle&index=off', 'do=volume&level=35', 'do=mute', 'do=key&name=up', 'do=key&name=select', 'do=key&name=back', 'do=stop']) {
+    for (const q of ['do=playpause', 'do=seek&to=600', 'do=jump&by=-10', 'do=next', 'do=audio&index=1', 'do=subtitle&index=0', 'do=subtitle&index=off', 'do=volume&level=35', 'do=mute', 'do=key&name=up', 'do=key&name=select', 'do=key&name=back', 'do=skip', 'do=stop']) {
       statuses.push((await press(q)).status)
     }
 
@@ -1219,6 +1234,7 @@ describe('the remote control (what the TV plays, and its buttons)', () => {
       { method: 'Input.Up' },
       { method: 'Input.Select' },
       { method: 'Input.Back' },
+      { method: 'JSONRPC.NotifyAll', params: { sender: 'dante', message: 'skip' } },
       { method: 'Player.Stop', params: { playerid: 1 } },
     ])
   })

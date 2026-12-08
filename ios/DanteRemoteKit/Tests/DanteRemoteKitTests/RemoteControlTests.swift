@@ -7,10 +7,10 @@ import Testing
 struct RemoteControlTests {
     static let playingBody = #"{"playing":true,"paused":false,"time":749,"total":1453,"title":"El pasado de Gokū","show":"Dragon Ball Z","season":1,"episode":2,"list":{"id":"dragonballz","n":2},"thumb":"https://img.test/2.jpg","fanart":"https://img.test/fan.jpg","audio":[{"index":0,"name":"Español - AC3 stereo","language":"spa"},{"index":5,"name":"Japones - AC3 mono","language":"jpn"}],"audioIndex":0,"subtitles":[{"index":0,"name":"Español Latino","language":"spa"}],"subtitleIndex":null,"queue":{"position":1,"count":50},"volume":100,"muted":false}"#
 
-    static func playing(paused: Bool = false, time: Int = 749) -> NowPlaying {
+    static func playing(paused: Bool = false, time: Int = 749, skip: String? = nil) -> NowPlaying {
         NowPlaying(playing: true, paused: paused, time: time, total: 1453, title: "El pasado de Gokū", show: "Dragon Ball Z", season: 1, episode: 2,
                    list: .init(id: "dragonballz", n: 2), thumb: nil, fanart: nil, audio: [], audioIndex: nil, subtitles: [], subtitleIndex: nil,
-                   queue: .init(position: 1, count: 50), volume: 100, muted: false)
+                   queue: .init(position: 1, count: 50), skip: skip, volume: 100, muted: false)
     }
 
     @Test("reads what the TV plays, and that nothing plays")
@@ -37,7 +37,7 @@ struct RemoteControlTests {
     func buttons() async throws {
         let mac = FakeMac(["/kodi/control": .init(body: #"{"ok":true}"#)])
         let api = mac.api()
-        let buttons: [RemoteButton] = [.playPause, .stop, .seek(to: 600), .jump(by: -10), .next, .previous, .audio(5), .subtitle(0), .subtitle(nil), .volume(35), .mute, .key(.select)]
+        let buttons: [RemoteButton] = [.playPause, .stop, .seek(to: 600), .jump(by: -10), .next, .previous, .audio(5), .subtitle(0), .subtitle(nil), .volume(35), .mute, .key(.select), .skip]
 
         for b in buttons { _ = try await api.press(b, on: "haier") }
 
@@ -55,7 +55,33 @@ struct RemoteControlTests {
             ["target": "haier", "do": "volume", "level": "35"],
             ["target": "haier", "do": "mute"],
             ["target": "haier", "do": "key", "name": "select"],
+            ["target": "haier", "do": "skip"],
         ])
+    }
+
+    @Test("hears the skip button the TV shows, and none when there is none")
+    func skipShown() async throws {
+        let offering = FakeMac(["/kodi/now": .init(body: Self.playingBody.replacingOccurrences(of: #""queue":"#, with: #""skip":"Saltar intro","queue":"#))])
+        let plain = FakeMac(["/kodi/now": .init(body: Self.playingBody)])
+
+        #expect(try await offering.api().nowPlaying(on: "haier").skip == "Saltar intro")
+        #expect(try await plain.api().nowPlaying(on: "haier").skip == nil)
+    }
+
+    @Test("skipping hides the button at once, even before the TV answers again")
+    func skipPressed() async {
+        let api = FakeAPI()
+        api.nowResults = [.success(Self.playing(skip: "Saltar intro"))]
+        let model = NowPlayingModel(api: api)
+        let haier = Target(id: "haier", name: "Haier", online: true)
+        await model.refresh(on: haier)
+        api.nowResults = [.failure(.unreachable)]
+
+        await model.press(.skip, on: haier)
+
+        #expect(api.presses == ["skip → haier"])
+        #expect(model.now?.skip == nil)
+        #expect(model.now?.title == "El pasado de Gokū")
     }
 
     @Test("hears that nothing plays, and that the TV does not answer")

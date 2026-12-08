@@ -54,7 +54,18 @@ enum LiveRemote {
             // Kodi takes a moment to apply it.
             try? await Task.sleep(for: .milliseconds(500))
         }
-        let now = try? await api.nowPlaying(on: id)
+        var now = try? await api.nowPlaying(on: id)
+        if button == .skip {
+            // "Siguiente episodio" leaves Kodi with nothing playing while the next one starts: the card waits for it
+            // instead of ending, and stays as it was if it does not come.
+            var looks = 0
+            while now?.playing == false, looks < 8 {
+                try? await Task.sleep(for: .seconds(1))
+                now = try? await api.nowPlaying(on: id)
+                looks += 1
+            }
+            if now?.playing == false { now = nil }
+        }
         await LiveCards.sync(now, target: Target(id: id, name: card?.content.state.tv ?? id, online: true))
     }
 }
@@ -82,6 +93,15 @@ struct JumpIntent: LiveActivityIntent {
 
     func perform() async throws -> some IntentResult {
         await LiveRemote.run(.jump(by: seconds))
+        return .result()
+    }
+}
+
+struct SkipIntent: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Saltar la intro, el resumen o los créditos en la tele"
+
+    func perform() async throws -> some IntentResult {
+        await LiveRemote.run(.skip)
         return .result()
     }
 }
