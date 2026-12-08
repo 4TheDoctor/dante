@@ -39,6 +39,7 @@ const HDRS: Array<[RegExp, HdrFormat]> = [
 const SOURCES: Array<[RegExp, SourceKind]> = [
   [W('bdmv|complete (?:uhd )?blu-?ray|full blu-?ray|bd25|bd50|bd66|bd100|uhd bd'), 'BDMV'],
   [W('remux|bdremux|uhdremux|uhd-remux|4kremux'), 'REMUX'],
+  [W('screener|dcp-?screener|dvd-?scr|bd-?scr|web-?scr|scr'), 'Screener'],
   [W('cam|hdcam|camrip|ts|telesync|hdts|tc|telecine'), 'CAM'],
   [W('webrip|web-?dlrip|web-rip'), 'WEBRip'],
   [W('web-?dl|webdl|web|amzn|nf|dsnp|hmax|atvp|pmtp|sky'), 'WEB-DL'],
@@ -46,6 +47,12 @@ const SOURCES: Array<[RegExp, SourceKind]> = [
   [W('hdtv|tvrip|pdtv'), 'HDTV'],
   [W('dvd|dvdrip|dvd5|dvd9'), 'DVD'],
 ]
+
+/**
+ * The sound taken in a cinema (a microphone in the room, or the line of its projector) laid over a clean picture:
+ * "Audio Cine", "TS-Audio", "MD", "LiNE". Looked for after the title only, so "Line of Duty" stays a title.
+ */
+const CINEMA_AUDIO = W('audio (?:de )?cine|(?:ts|tc|cam)-? ?audio|audio-? ?(?:ts|tc|cam)|md|ld|line')
 
 const CODECS: Array<[RegExp, Codec]> = [
   [W('x265|h ?265|hevc'), 'HEVC'],
@@ -119,6 +126,9 @@ export function parseRelease(name: string): ReleaseInfo {
   const s = spaced(name)
   const tags = tagRegion(name, s)
   const first = <T>(table: Array<[RegExp, T]>): T | undefined => table.find(([re]) => re.test(s))?.[1]
+  const cinemaAudio = CINEMA_AUDIO.test(tags)
+  // "TS-Audio" says where the sound comes from, not the picture: it is no camera copy.
+  const picture = cinemaAudio ? s.replace(new RegExp(CINEMA_AUDIO.source, 'gu'), ' ') : s
 
   const hdr: HdrFormat[] = []
   for (const [re, format] of HDRS) {
@@ -153,6 +163,7 @@ export function parseRelease(name: string): ReleaseInfo {
   if (W('3d|hsbs|h-sbs|half-sbs').test(s)) flags.push('3D')
   if (W('sample').test(s)) flags.push('sample')
   if (W('extras|bonus|featurette').test(s)) flags.push('extras')
+  if (cinemaAudio) flags.push('cinema-audio')
 
   const multi = hasWord(tags, 'multi') || hasWord(tags, 'multi audio')
   const dual = hasWord(tags, 'dual') || hasWord(tags, 'dual audio')
@@ -165,7 +176,7 @@ export function parseRelease(name: string): ReleaseInfo {
   return {
     resolution: first(RESOLUTIONS),
     hdr,
-    source: first(SOURCES),
+    source: SOURCES.find(([re]) => re.test(picture))?.[1],
     codec: first(CODECS),
     audio,
     channels,
@@ -311,6 +322,9 @@ export function rankOne(candidate: Candidate, prefs: Preferences): Ranked | unde
     case 'DVD':
       add(-5, source)
       break
+    case 'Screener':
+      add(-10, 'screener (its sound may be recorded in a cinema)')
+      break
     case 'CAM':
       add(-100, 'camera or telesync copy')
       break
@@ -322,6 +336,7 @@ export function rankOne(candidate: Candidate, prefs: Preferences): Ranked | unde
     add(5, info.audio.filter(a => ['Atmos', 'TrueHD', 'DTS-HD MA', 'DTS:X'].includes(a)).join(' '))
   }
 
+  if (info.flags.includes('cinema-audio')) add(-15, 'sound recorded in a cinema')
   if (info.flags.includes('3D')) add(-40, '3D')
   if (info.flags.includes('sample')) add(-100, 'sample file')
   if (info.flags.includes('extras')) add(-60, 'extras, not the feature')

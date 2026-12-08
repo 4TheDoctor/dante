@@ -55,7 +55,7 @@ export interface Candidate {
 
 export type Resolution = '2160p' | '1440p' | '1080p' | '720p' | '576p' | '480p'
 export type HdrFormat = 'DV' | 'HDR10+' | 'HDR10' | 'HDR' | 'HLG'
-export type SourceKind = 'BDMV' | 'REMUX' | 'BluRay' | 'WEB-DL' | 'WEBRip' | 'HDTV' | 'DVD' | 'CAM'
+export type SourceKind = 'BDMV' | 'REMUX' | 'BluRay' | 'WEB-DL' | 'WEBRip' | 'HDTV' | 'DVD' | 'Screener' | 'CAM'
 export type Codec = 'HEVC' | 'AVC' | 'AV1' | 'VC-1' | 'MPEG-2' | 'XviD'
 
 /** What a release name says about itself. */
@@ -77,7 +77,7 @@ export interface ReleaseInfo {
   episode?: number
   /** Covers more than one episode. */
   pack: boolean
-  /** Things a viewer usually wants to avoid: 3D, sample, extras. */
+  /** Things a viewer usually wants to avoid: 3D, sample, extras, cinema-audio (the sound recorded in a cinema). */
   flags: string[]
 }
 
