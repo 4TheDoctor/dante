@@ -123,6 +123,44 @@ struct Badge: View {
     }
 }
 
+/// A debrid service a title can be ready on. Another one (Real-Debrid, TorBox) is a case here and its mark in the
+/// asset catalog, once dante serve says which service has the title.
+enum DebridService {
+    case allDebrid
+
+    var name: String {
+        switch self {
+        case .allDebrid: "AllDebrid"
+        }
+    }
+
+    /// The image set in Assets.xcassets: the service's own emblem, cut from its logo.
+    fileprivate var mark: String {
+        switch self {
+        case .allDebrid: "AllDebrid"
+        }
+    }
+
+}
+
+/// "Ready on this service", said with the service's own emblem instead of a word: "AD+" read like more ads.
+/// It goes in the line under a poster, where it covers nothing of the poster; on the dark page the white emblem needs
+/// no chip behind it. A point taller than that line's caption text (12), because a shield ending in a point reads
+/// smaller than a square of its height.
+struct DebridMark: View {
+    let service: DebridService
+    @ScaledMetric(relativeTo: .caption) private var height: CGFloat = 13
+
+    var body: some View {
+        Image(service.mark)
+            .resizable()
+            .interpolation(.high)
+            .scaledToFit()
+            .frame(height: height)
+            .accessibilityLabel("En \(service.name)")
+    }
+}
+
 /// The section labels in pixel type: LA MEJOR PARA TI, TENDENCIAS DE LA SEMANA.
 struct Eyebrow: View {
     let text: String

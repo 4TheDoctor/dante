@@ -29,12 +29,9 @@ struct PosterCell: View {
                     }
                 }
                 .overlay(alignment: .topLeading) {
-                    HStack(spacing: Space.xxs) {
-                        if title.available?.ready == true { Badge(text: "AD+", look: .on, size: 17) }
-                        if title.available?.fourK == true { Badge(text: "4K", size: 17) }
-                        if title.progress == nil, let episode = title.episode, Copy.isNew(episode) { Badge(text: "NUEVO", size: 17) }
+                    if title.progress == nil, let episode = title.episode, Copy.isNew(episode) {
+                        Badge(text: "NUEVO", size: 17).padding(Space.xxs)
                     }
-                    .padding(Space.xxs)
                 }
                 .overlay(alignment: .bottom) {
                     if let progress = title.progress {
@@ -48,13 +45,40 @@ struct PosterCell: View {
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(Theme.parchment)
                 .lineLimit(1)
-            Text(caption)
-                .font(.caption2)
-                .foregroundStyle(Theme.ash)
-                .lineLimit(1)
+            if ready || fourK {
+                // What plays at once (the debrid's emblem, first) and in 4K (last) go in this line, off the poster,
+                // where they hide nothing of it. When it runs out, the caption gets shorter before it is cut.
+                ViewThatFits(in: .horizontal) {
+                    captionLine(caption)
+                    captionLine(shortCaption)
+                }
+            } else {
+                captionLine(caption)
+            }
         }
         .frame(width: width, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    private var ready: Bool { title.available?.ready == true }
+    private var fourK: Bool { title.available?.fourK == true }
+
+    private func captionLine(_ text: String) -> some View {
+        HStack(spacing: Space.xs) {
+            if ready { DebridMark(service: .allDebrid) }
+            Group {
+                if fourK { Text("\(text) · \(Text("4K").bold())") } else { Text(text) }
+            }
+            .font(.caption)
+            .foregroundStyle(Theme.ash)
+            .lineLimit(1)
+        }
+    }
+
+    /// The caption when the marks after it leave no room for all of it: the episode alone, or the year.
+    private var shortCaption: String {
+        if let episode = title.episode { return "T\(episode.season) · E\(episode.episode)" }
+        return title.year.map(String.init) ?? (title.type == .movie ? "Película" : "Serie")
     }
 
     /// The episode a feed shelf is about and how far it was watched; else what it is and its year.
