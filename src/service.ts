@@ -1,5 +1,8 @@
+import { Ears, type Prober } from './probe.js'
+import { Taste } from './taste.js'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { Catalog } from './catalog.js'
 import { danteHome, toPreferences, type DanteConfig } from './config.js'
 import { AllDebrid } from './debrid/alldebrid.js'
 import { pickFile, type DebridClient, type DirectLink, type Transfer } from './debrid/debrid.js'
@@ -13,7 +16,9 @@ import { TorznabEngine } from './engines/torznab.js'
 import type { Fetch } from './http.js'
 import { rank } from './rank.js'
 import { resolveSecret } from './secrets.js'
+import { keychainTokenStore, Trakt, type TokenStore } from './trakt.js'
 import type { Candidate, DebridService, MediaRef, Preferences, Ranked } from './types.js'
+import { Watchable } from './watchable.js'
 
 export interface SearchResult {
   media: MediaRef
@@ -38,6 +43,14 @@ export interface Deps {
   resolve?: (ref: string | undefined) => Promise<string | undefined>
   /** Where transfers are remembered between sessions. Defaults to DANTE_HOME/state.json. */
   statePath?: string
+  /** The clock, for the lists that depend on the date. */
+  now?: () => Date
+  /** How background work waits before asking a busy engine again. */
+  sleep?: (ms: number) => Promise<void>
+  /** Where the Trakt token is kept. Defaults to the Keychain. */
+  traktStore?: TokenStore
+  /** Reads a file's audio tracks. Defaults to ffprobe. */
+  probe?: Prober
 }
 
 /** Dante's use cases. The MCP server and the CLI are thin adapters over this class. */
@@ -48,6 +61,11 @@ export class Dante {
   private readonly searches: SearchResult[] = []
   private enginesCache?: Engine[]
   private debridCache?: DebridClient[]
+  private catalogCache?: Catalog
+  private watchableCache?: Watchable
+  private traktCache?: Trakt
+  private earsCache?: Ears
+  private tasteCache?: Taste
 
   constructor(
     readonly config: DanteConfig,
@@ -58,6 +76,11 @@ export class Dante {
 
   private resolve(ref: string | undefined) {
     return (this.deps.resolve ?? resolveSecret)(ref)
+  }
+
+  /** A secret named in dante.toml (Keychain or environment), for the parts that check one themselves. */
+  secret(ref: string | undefined): Promise<string | undefined> {
+    return this.resolve(ref)
   }
 
   async engines(): Promise<Engine[]> {
@@ -93,6 +116,36 @@ export class Dante {
     return out
   }
 
+  /** The TV's shelves and recommendations, in the language of the screens. */
+  async catalog(): Promise<Catalog> {
+    if (this.catalogCache) return this.catalogCache
+    const c = this.config.catalog
+    const language = c.language ?? (this.config.ui_language === 'es' ? 'es-ES' : 'en-US')
+    this.catalogCache = new Catalog({
+      tmdbKey: await this.resolve(c.tmdb),
+      language,
+      region: c.region ?? language.slice(3),
+      fetchImpl: this.deps.fetchImpl,
+    })
+    return this.catalogCache
+  }
+
+  /** The person's Trakt, once Dante has the app's Client ID; whether it is logged in is `connected()`. */
+  async trakt(): Promise<Trakt | undefined> {
+    if (this.traktCache) return this.traktCache
+    const clientId = await this.resolve(this.config.trakt.client_id)
+    if (!clientId) return undefined
+    this.traktCache = new Trakt({
+      clientId,
+      clientSecret: await this.resolve(this.config.trakt.client_secret),
+      store: this.deps.traktStore ?? keychainTokenStore(),
+      fetchImpl: this.deps.fetchImpl,
+      now: this.deps.now,
+      sleep: this.deps.sleep,
+    })
+    return this.traktCache
+  }
+
   async debrid(service?: DebridService): Promise<DebridClient> {
     const all = await this.debrids()
     const client = service ? all.find(c => c.service === service) : all[0]
@@ -100,25 +153,32 @@ export class Dante {
     return client
   }
 
+  /** What can be watched now: new films and this week's episodes the engines have. */
+  /** What the person said of the titles offered to them, kept next to the state. */
+  taste(): Taste {
+    this.tasteCache ??= new Taste(join(dirname(this.statePath()), 'taste.json'), this.deps.now)
+    return this.tasteCache
+  }
+
+  /** What files said about their audio, kept next to the state. */
+  ears(): Ears {
+    this.earsCache ??= new Ears(join(dirname(this.statePath()), 'heard.json'), this.deps.probe)
+    return this.earsCache
+  }
+
+  async watchable(): Promise<Watchable> {
+    this.watchableCache ??= new Watchable(this, join(dirname(this.statePath()), 'watchable.json'), {
+      now: this.deps.now ?? (() => new Date()),
+      sleep: this.deps.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms))),
+    })
+    return this.watchableCache
+  }
+
   async search(media: MediaRef, prefs: Partial<Preferences> = {}): Promise<SearchResult> {
     const engines = await this.engines()
     if (!engines.length) throw new Error('no engine is configured: run `dante setup` or edit dante.toml')
-    const settled = await Promise.allSettled(engines.map(e => e.search(media)))
-    const all: Candidate[] = []
-    const errors: string[] = []
-    const answered: SearchResult['answered'] = []
-    settled.forEach((r, i) => {
-      const engine = engines[i]!
-      if (r.status === 'fulfilled') {
-        answered.push({ engine: engine.name, count: r.value.length })
-        all.push(...r.value)
-      } else {
-        errors.push(`${engine.name}: ${(r.reason as Error).message}`)
-      }
-    })
+    const { wanted, errors, answered } = await this.gather(media, engines)
     const effective = { ...this.prefs, ...prefs }
-    // Torznab results carry no season/episode filter of their own; keep the episode asked for.
-    const wanted = all.filter(c => matchesEpisode(c, media))
     // A later list does not reuse the numbers of an earlier one.
     const nth = this.searches.length + 1
     if (nth > 1) for (const c of wanted) c.id = `${c.id}/${nth}`
@@ -130,6 +190,40 @@ export class Dante {
     const result: SearchResult = { media, ranked, errors, answered, dub: planDub(ranked, effective) }
     this.searches.push(result)
     return result
+  }
+
+  /**
+   * A search that is not kept: for lists built in the background. It asks only the engines that
+   * aggregate (Stremio add-ons, AIOStreams), not the public indexers behind Jackett, which would be
+   * asked once for every title of the list.
+   */
+  async peek(media: MediaRef): Promise<{ ranked: Ranked[]; errors: string[]; limited: boolean }> {
+    const engines = (await this.engines()).filter(e => !(e instanceof TorznabEngine))
+    if (!engines.length) throw new Error('no Stremio add-on or AIOStreams engine is configured in dante.toml')
+    const { wanted, errors, limited } = await this.gather(media, engines)
+    return { ranked: rank(wanted, this.prefs), errors, limited }
+  }
+
+  private async gather(media: MediaRef, engines: Engine[]) {
+    const settled = await Promise.allSettled(engines.map(e => e.search(media)))
+    const all: Candidate[] = []
+    const errors: string[] = []
+    const answered: SearchResult['answered'] = []
+    /** An engine said too many requests (HTTP 429): asking again later may work. */
+    let limited = false
+    settled.forEach((r, i) => {
+      const engine = engines[i]!
+      if (r.status === 'fulfilled') {
+        answered.push({ engine: engine.name, count: r.value.length })
+        all.push(...r.value)
+      } else {
+        const err = r.reason as Error & { status?: number }
+        if (err.status === 429 || /HTTP 429\b/.test(err.message)) limited = true
+        errors.push(`${engine.name}: ${err.message}`)
+      }
+    })
+    // Torznab results carry no season/episode filter of their own; keep the episode asked for.
+    return { wanted: all.filter(c => matchesEpisode(c, media)), errors, answered, limited }
   }
 
   candidate(id: string): Ranked {

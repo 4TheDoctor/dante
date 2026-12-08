@@ -2,7 +2,7 @@ import { getJson, type Fetch } from './http.js'
 import type { MediaType } from './types.js'
 
 /** Stremio's public metadata addon: search by name, no key. */
-const CINEMETA = 'https://v3-cinemeta.strem.io'
+export const CINEMETA = 'https://v3-cinemeta.strem.io'
 
 export interface TitleMatch {
   imdbId: string
@@ -13,6 +13,8 @@ export interface TitleMatch {
   releaseInfo?: string
   /** Who made it and who is in it, to tell apart titles that share name and year. */
   people?: string
+  /** Cover image URL, for lists on a screen. */
+  poster?: string
 }
 
 interface Meta {
@@ -20,6 +22,7 @@ interface Meta {
   type: string
   name: string
   releaseInfo?: string
+  poster?: string
   director?: string[] | null
   cast?: string[] | null
 }
@@ -58,7 +61,7 @@ export async function findTitle(query: string, type?: MediaType, fetchImpl?: Fet
     for (const list of lists) {
       const m = list[i]
       if (m && /^tt\d+$/.test(m.id) && !out.some(o => o.imdbId === m.id)) {
-        out.push({ imdbId: m.id, type: m.type === 'series' ? 'series' : 'movie', name: m.name, year: yearOf(m.releaseInfo), releaseInfo: m.releaseInfo })
+        out.push({ imdbId: m.id, type: m.type === 'series' ? 'series' : 'movie', name: m.name, year: yearOf(m.releaseInfo), releaseInfo: m.releaseInfo, poster: m.poster })
       }
     }
   }
@@ -72,4 +75,10 @@ export async function findTitle(query: string, type?: MediaType, fetchImpl?: Fet
     }),
   )
   return out
+}
+
+/** The IMDb name of a title (the English one for most), which name-matching indexers find best. */
+export async function imdbName(type: MediaType, imdbId: string, fetchImpl?: Fetch): Promise<string | undefined> {
+  const body = await getJson<{ meta?: Meta }>(`${CINEMETA}/meta/${type}/${imdbId}.json`, { fetchImpl }).catch(() => ({ meta: undefined }))
+  return body.meta?.name || undefined
 }
