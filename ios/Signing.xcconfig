@@ -1,0 +1,7 @@
+// Signing for Dante Remote and its Live Activity. Your Apple team ID goes in Signing.local.xcconfig, next to this
+// file and kept out of git, as one line:
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//
+// (Xcode › Settings › Accounts shows it; a free Apple ID has a personal team too.)
+#include? "Signing.local.xcconfig"

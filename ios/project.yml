@@ -1,0 +1,74 @@
+name: DanteRemote
+options:
+  bundleIdPrefix: com.4thedoctor
+  deploymentTarget:
+    iOS: "26.0"
+packages:
+  DanteRemoteKit:
+    path: DanteRemoteKit
+targets:
+  DanteRemote:
+    type: application
+    platform: iOS
+    sources: [DanteRemote]
+    dependencies:
+      - package: DanteRemoteKit
+      - target: DanteRemoteLive
+    info:
+      path: DanteRemote/Info.plist
+      properties:
+        CFBundleDisplayName: Dante
+        NSSupportsLiveActivities: true
+        UILaunchScreen:
+          UIColorName: ""
+        UIAppFonts: [DanteRock.ttf, VT323-Regular.ttf]
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSLocalNetworkUsageDescription: Dante habla con tu Mac en casa para buscar películas y series y mandarlas a la tele.
+        # danteremote://remote: the lock-screen card opens the remote.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.4thedoctor.dante.remote
+            CFBundleURLSchemes: [danteremote]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    # The signing team comes from Signing.local.xcconfig, kept out of git (see Signing.xcconfig).
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.4thedoctor.dante.remote
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+  DanteRemoteLive:
+    type: app-extension
+    platform: iOS
+    # The card on the locked phone; DanteRemote/Live is shared with the app, which runs the card's buttons.
+    sources: [DanteRemoteLive, DanteRemote/Live]
+    dependencies:
+      - package: DanteRemoteKit
+    info:
+      path: DanteRemoteLive/Info.plist
+      properties:
+        CFBundleDisplayName: Dante
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    # The signing team comes from Signing.local.xcconfig, kept out of git (see Signing.xcconfig).
+    configFiles:
+      Debug: Signing.xcconfig
+      Release: Signing.xcconfig
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.4thedoctor.dante.remote.live
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "6.0"
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        TARGETED_DEVICE_FAMILY: "1"
+        CODE_SIGN_STYLE: Automatic
