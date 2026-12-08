@@ -70,6 +70,11 @@ export class AllDebrid implements DebridClient {
     return Array.isArray(data.magnets) ? data.magnets : Object.values(data.magnets)
   }
 
+  /** The hashes already on the account: what Dante adds to look at must not take one of them away. */
+  async held(): Promise<Set<string>> {
+    return new Set((await this.allMagnets()).map(m => m.hash?.toLowerCase()).filter((h): h is string => !!h))
+  }
+
   async checkCached(hashes: string[]): Promise<Record<string, boolean>> {
     this.cleanupFailures = []
     if (!hashes.length) return {}

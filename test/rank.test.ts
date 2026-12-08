@@ -46,6 +46,47 @@ describe('parseRelease', () => {
   })
 })
 
+describe('screeners and audio recorded in a cinema', () => {
+  it('names a screener as such, with its language', () => {
+    expect(parseRelease('Coyote.vs.Acme.2026.1080p.DCP-Screener.ESP-Castellano.H264.AAC2.0-ArmstrongRips.mkv')).toMatchObject({ source: 'Screener', languages: ['spa'], flags: [] })
+    expect(parseRelease('Film.2026.DVDScr.XviD-GRP.avi').source).toBe('Screener')
+  })
+
+  it('marks audio taken in a cinema, however the release says it', () => {
+    for (const name of [
+      'Film.2026.1080p.WEB-DL.Castellano.AC3.Audio.Cine.mkv',
+      'Film 2026 [HDRip] Castellano (Audio de cine)',
+      'Film.2026.1080p.WEBRip.x264.Castellano.MD-GRP.mkv',
+      'Film.2026.1080p.WEBRip.x264.LiNE-GRP.mkv',
+      'Film.2026.1080p.WEB-DL.Castellano.TS-Audio.mkv',
+    ]) {
+      expect(parseRelease(name).flags, name).toContain('cinema-audio')
+    }
+  })
+
+  it('does not take audio from a cinema for a camera copy of the picture', () => {
+    const info = parseRelease('Film.2026.1080p.WEB-DL.Castellano.TS-Audio.mkv')
+    expect(info.source).toBe('WEB-DL')
+  })
+
+  it('leaves titles that only look like it alone', () => {
+    expect(parseRelease('Line.of.Duty.S01E01.1080p.WEB-DL.x264.mkv').flags).not.toContain('cinema-audio')
+    expect(parseRelease('Mad.Max.Fury.Road.2015.1080p.BluRay.x264.mkv').flags).not.toContain('cinema-audio')
+  })
+
+  it('ranks them below a clean copy of the same picture and language', () => {
+    const prefs = { ...toPreferences(parseConfig('')), languages: ['spa'] }
+    const ranked = rank(
+      [
+        { id: 'a', engine: 't', name: 'Film.2026.1080p.DCP-Screener.Castellano.mkv', languages: [], multiAudio: false, cache: {} },
+        { id: 'b', engine: 't', name: 'Film.2026.1080p.WEB-DL.Castellano.mkv', languages: [], multiAudio: false, cache: {} },
+      ],
+      prefs,
+    )
+    expect(ranked.map(r => r.candidate.id)).toEqual(['b', 'a'])
+  })
+})
+
 describe('mergeInfo', () => {
   it('fills what the file name leaves out from the folder', () => {
     const merged = mergeInfo(

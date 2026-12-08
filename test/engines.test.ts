@@ -58,6 +58,7 @@ describe('Torznab', () => {
     expect(() => parseTorznab('<error code="100" description="Invalid API Key"/>', 'jackett')).toThrow(/Invalid API Key/)
     expect(torznabQueries({ type: 'series', imdbId: 'tt1', title: "Example: Show's", season: 3, episode: 6 }).map(q => q.q)).toEqual([
       'Example Show s S03E06',
+      'Example Show s 306',
       'Example Show s S03',
     ])
     const { fetch, calls } = mockFetch([['GET', /torznab\/api/, () => ({ text: TORZNAB })]])
@@ -70,6 +71,29 @@ describe('Torznab', () => {
     expect(results).toHaveLength(2)
     expect(calls[0]!.url).toContain('q=Example+2024')
     expect(calls[0]!.url).toContain('cat=2000')
+  })
+
+  it('also asks by the Spanish chapter number, which never says S17E04', () => {
+    // "[HDTV 1080p][Cap.1704]" is season 17, episode 04; indexers only match it by "1704".
+    expect(torznabQueries({ type: 'series', imdbId: 'tt1', title: 'La que se avecina', season: 17, episode: 4 }).map(q => q.q)).toEqual([
+      'La que se avecina S17E04',
+      'La que se avecina 1704',
+      'La que se avecina S17',
+    ])
+    expect(torznabQueries({ type: 'series', imdbId: 'tt1', title: 'Show', season: 17 }).map(q => q.q)).toEqual(['Show S17'])
+  })
+
+  it('keeps one copy of a release that several queries return', async () => {
+    const { fetch, calls } = mockFetch([['GET', /torznab\/api/, () => ({ text: TORZNAB })]])
+    const results = await new TorznabEngine('jackett', 'http://localhost:9117/api/v2.0/indexers/all/results/torznab/api', 'K', fetch).search({
+      type: 'series',
+      imdbId: 'tt1',
+      title: 'Example Show',
+      season: 3,
+      episode: 6,
+    })
+    expect(calls).toHaveLength(3)
+    expect(results.map(r => r.id)).toEqual(['jackett:0', 'jackett:1'])
   })
 })
 

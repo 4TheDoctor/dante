@@ -2,6 +2,7 @@ import { createServer, type Server } from 'node:http'
 import { networkInterfaces } from 'node:os'
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import type { ApiHandler } from './kodi.js'
 
 /**
  * Dante's own Stremio addon: whatever Dante picked for a title shows up in Stremio (on the TV too)
@@ -61,8 +62,8 @@ export function lanAddress(): string {
   return '127.0.0.1'
 }
 
-export function makeAddonServer(registry: PickRegistry): Server {
-  return createServer((req, res) => {
+export function makeAddonServer(registry: PickRegistry, api?: ApiHandler): Server {
+  return createServer(async (req, res) => {
     res.setHeader('access-control-allow-origin', '*')
     res.setHeader('access-control-allow-headers', '*')
     if (req.method === 'OPTIONS') {
@@ -72,6 +73,15 @@ export function makeAddonServer(registry: PickRegistry): Server {
     const path = decodeURIComponent((req.url ?? '/').split('?')[0]!)
     const json = (status: number, body: unknown) => {
       res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body))
+    }
+    if (api && path.startsWith('/kodi/')) {
+      const query = new URL(req.url ?? '/', 'http://dante').searchParams
+      try {
+        const reply = await api(req.method ?? 'GET', path, query, req.headers)
+        if (reply) return json(reply.status, reply.body)
+      } catch (err) {
+        return json(502, { error: (err as Error).message })
+      }
     }
     if (path === '/manifest.json') return json(200, MANIFEST)
     const m = /^\/stream\/(movie|series)\/(.+)\.json$/.exec(path)

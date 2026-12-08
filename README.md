@@ -217,10 +217,19 @@ And one for taste, `CLAUDE.md`, in your own words: *"dense science fiction, acti
 
 If you use [VoiceMode](https://github.com/mbailey/voicemode), `voice = "NAME"` in `dante.toml` gives Dante a voice of its own.
 
+For a TV, `dante serve` (port 7880) answers a Kodi add-on on your network. On macOS, if you run it as a launchd agent, turn on Local Network for `node` in System Settings → Privacy & Security: agents do not get it the way Terminal does, and the TV gets no answer. It offers: search, shelves, recommendations and the versions of each title, the ones ready on your debrid first. The shelves and recommendations come from [TMDB](https://www.themoviedb.org/settings/api) in your language when the Keychain holds a key as `dante.tmdb` (free for personal use); without one, from Cinemeta and from Trakt through Debrid Media Manager, in English.
+
+```toml
+[catalog]
+tmdb     = "keychain:dante.tmdb"   # the default
+language = "es-ES"                 # defaults to ui_language's
+region   = "ES"                    # what is in cinemas and popular there
+```
+
 ## Privacy and limits
 
 - **Your keys stay with you:** in the macOS Keychain, or on Linux in the Secret Service or environment variables.
-- **No server and no telemetry.** Dante talks to your engines, your debrid, and Stremio's public metadata for titles and logos. What you type goes to Claude, as in any Claude Code session.
+- **No server and no telemetry.** Dante talks to your engines, your debrid, and Stremio's public metadata for titles and logos; `dante serve` also asks TMDB, or Debrid Media Manager without a TMDB key, for shelves and recommendations. What you type goes to Claude, as in any Claude Code session.
 - **Checking the cache** on AllDebrid and Real-Debrid means adding the torrent, looking and removing it again, unless you already had it: they have no read-only check. TorBox does.
 - **On the TV,** the "Dante" source is served from your computer while a Dante session is open.
 - **Only video:** films, series, documentaries and anime. Not software, games, plugins or sample packs, and it does not look for torrent sites on the web or watch private-tracker sign-ups.

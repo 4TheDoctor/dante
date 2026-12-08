@@ -76,6 +76,8 @@ export function torznabQueries(media: MediaRef): Array<Record<string, string>> {
     if (media.episode !== undefined) {
       const e = String(media.episode).padStart(2, '0')
       queries.push({ t: 'search', q: `${title} S${s}E${e}`, cat: '5000' })
+      // Spanish releases number episodes "Cap.1704" (season 17, episode 04) and never say S17E04.
+      queries.push({ t: 'search', q: `${title} ${media.season}${e}`, cat: '5000' })
     }
     queries.push({ t: 'search', q: `${title} S${s}`, cat: '5000' })
     return queries
@@ -111,11 +113,16 @@ export class TorznabEngine implements Engine {
 
   async search(media: MediaRef): Promise<Candidate[]> {
     const out: Candidate[] = []
+    // The queries overlap (an episode can come back for its chapter number and its season too).
+    const seen = new Set<string>()
     for (const params of torznabQueries(media)) {
       const query = new URLSearchParams({ ...params, apikey: this.apiKey })
       const res = await request(`${this.url}?${query}`, { fetchImpl: this.fetchImpl, timeoutMs: 60_000 })
       if (!res.ok) throw new HttpError(`${this.name}: HTTP ${res.status}`, res.status)
       for (const c of parseTorznab(await res.text(), this.name)) {
+        const key = c.infoHash ?? c.magnet ?? `${c.name}|${c.size ?? ''}`
+        if (seen.has(key)) continue
+        seen.add(key)
         out.push({ ...c, id: `${this.name}:${out.length}` })
       }
     }
